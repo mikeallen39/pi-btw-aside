@@ -2,6 +2,10 @@
 
 Ask a side question while Pi keeps working. Open a right-hand overlay with `/btw`, explore code with read-only tools, and send a discussion back to the main agent only after preview and confirmation.
 
+![Pi runs five retry tests while BTW explains the backoff delays](assets/parallel.gif)
+
+*Accelerated terminal replay from Pi 1.10.0. The main agent runs a demo integration test tool while BTW reads the retry code and explains the delays. Captions added and inactive rows cropped.*
+
 ## Quick start
 
 ```sh
@@ -20,7 +24,7 @@ Use **Alt+O** to switch focus, **Alt+B** to hide or restore, and **Esc** to canc
 
 The overlay covers the right 40% of the terminal by default. Each side conversation starts with a snapshot of the main context. Messages and retrieved files go to the selected Pi provider. Side history stays in memory until reset, reload or shutdown. Review [security boundaries](SECURITY.md) before use.
 
-**Preview release** · Checked with Pi 1.10.0 on Windows x64 using offline tests. Live provider and interactive terminal testing is pending. See [test notes](TESTS.md).
+**Preview release** · Checked with Pi 1.10.0 on Windows x64 using offline tests. The demo uses a live provider and the published extension. Other terminals and providers still need testing. See [test notes](TESTS.md).
 
 ## 中文使用指南
 
