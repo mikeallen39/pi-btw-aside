@@ -6,6 +6,8 @@ export const keys: Record<"toggle" | "focus" | "less" | "more", KeyId> = {
   more: "alt+=",
 };
 export const initialWidth = 40;
+// --no-session always overrides this option.
+export const persistHistory = true;
 // Set to false to leave Tab with Pi's main editor.
 export const tabSwitch = true;
 export const navigation: Record<

@@ -10,11 +10,13 @@ export function registerTransfers(
   pi: ExtensionAPI,
   current: () => Side | undefined,
   hide: () => void,
+  prepare: (c: ExtensionContext) => void,
 ) {
   for (const cmd of ["copy", "compact", "inject", "summarize"]) {
     pi.registerCommand("btw:" + cmd, {
       description: "BTW " + cmd,
       handler: async (_, c: ExtensionContext) => {
+        prepare(c);
         const s = current();
         if (!s?.transcript.length || !c.hasUI)
           return c.ui.notify("暂无完整回答", "warning");
@@ -65,6 +67,7 @@ export function registerTransfers(
               user("Earlier BTW discussion (reference only):\n" + summary),
             ];
             s.status = "已压缩旁路历史";
+            s.changed();
             s.draw();
             return;
           }

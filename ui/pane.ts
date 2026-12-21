@@ -103,6 +103,7 @@ export class Pane {
     const active = this.isActive();
     const title = clean(
       (active ? "● BTW" : "○ BTW") +
+        (s.threadId ? " #" + s.threadId : "") +
         " · " +
         s.base.model.id +
         " · " +

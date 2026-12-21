@@ -283,6 +283,7 @@ test("model tool loop denies bash, refresh preserves discussion, clear resets it
   await f.cmd("refresh");
   assert.equal(s.base.messages[0].content, "new");
   assert.equal(s.transcript.length, 1);
+  f.c.ui.confirm = async () => true;
   await f.cmd("clear");
   assert.equal(f.pane.s.transcript.length, 0);
   assert.equal(f.sent.length, 0);
@@ -475,4 +476,248 @@ test("Pi fullscreen routes SGR clicks, Tab, pasted lines and IME drafts", async 
   assert.equal(tui.getFocusedComponent(), main);
   assert.equal(main.getText(), "m");
   assert.equal(pane.input.getExpandedText(), "第一行\n第二行🙂");
+});
+import { HistoryFile, sessionKey } from "../storage.ts";
+import { History } from "../history.ts";
+async function sandboxHistory(t) {
+  const previousPreference = process.env.PI_BTW_HISTORY;
+  delete process.env.PI_BTW_HISTORY;
+  t.after(() => {
+    if (previousPreference === undefined) delete process.env.PI_BTW_HISTORY;
+    else process.env.PI_BTW_HISTORY = previousPreference;
+  });
+  const dir = await fs.mkdtemp(path.resolve("btw-test-"));
+  const previous = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(async () => {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previous;
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  return dir;
+}
+function bound(dir, id = "a") {
+  const f = fixture();
+  f.c.sessionManager.getSessionFile = () => path.join(dir, id + ".jsonl");
+  f.c.sessionManager.getSessionId = () => id;
+  f.start = (reason = "resume") => f.events.session_start({ reason }, f.c);
+  f.stop = () => f.events.session_shutdown({ reason: "quit" }, f.c);
+  return f;
+}
+test("restart, resume and fork isolate saved discussions without raw snapshots or drafts", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = bound(dir);
+  f.main.content = "PRIVATE_MAIN";
+  f.c.getSystemPrompt = () => "PRIVATE_PROMPT";
+  await f.start("startup");
+  await f.cmd("");
+  f.pane.input.setText("DRAFT_SECRET");
+  await f.pane.s.ask("第一问🙂");
+  const first = f.pane.s.threadId;
+  await f.cmd("new");
+  assert.equal(f.pane.input.getText(), "");
+  await f.pane.s.ask("second");
+  const second = f.pane.s.threadId;
+  assert.notEqual(first, second);
+  await f.cmd("history", first);
+  assert.equal(f.pane.input.getText(), "DRAFT_SECRET");
+  await f.stop();
+  const disk = new HistoryFile(sessionKey(f.c));
+  assert(disk.dir.startsWith(dir));
+  const raw = await fs.readFile(disk.file, "utf8");
+  assert(
+    !/PRIVATE_MAIN|PRIVATE_PROMPT|DRAFT_SECRET|toolCall|sessionManager|systemPrompt/.test(
+      raw,
+    ),
+  );
+  assert.equal(JSON.parse(raw).threads.length, 2);
+  if (process.platform !== "win32") {
+    assert.equal((await fs.stat(disk.dir)).mode & 0o777, 0o700);
+    assert.equal((await fs.stat(disk.file)).mode & 0o777, 0o600);
+  }
+  const g = bound(dir);
+  await g.start();
+  await g.cmd("");
+  assert.equal(g.pane.s.threadId, first);
+  assert.equal(g.pane.input.getText(), "");
+  assert.equal(g.pane.s.transcript[0].question, "第一问🙂");
+  await g.pane.s.ask("follow-up");
+  assert.deepEqual(
+    g.calls[0].messages.map((x) => x.role),
+    ["user", "user", "assistant", "user"],
+  );
+  g.c.ui.select = async (_, labels) => labels.find((l) => l.includes(second));
+  await g.cmd("history");
+  assert.equal(g.pane.s.threadId, second);
+  await g.cmd("delete", first);
+  assert.equal(g.pane.s.threadId, second);
+  g.c.ui.confirm = async () => true;
+  await g.cmd("delete", second);
+  assert.equal(g.pane.s.threadId, first);
+  await g.stop();
+  const b = bound(dir, "b");
+  await b.start("fork");
+  await b.cmd("");
+  assert.equal(b.pane.s.transcript.length, 0);
+  await b.pane.s.ask("fork question");
+  await b.stop();
+  const restored = bound(dir);
+  await restored.start("reload");
+  await restored.cmd("");
+  assert.equal(restored.pane.s.threadId, first);
+  assert.equal(restored.pane.s.transcript.length, 2);
+  restored.c.ui.confirm = async () => true;
+  await restored.cmd("delete", first);
+  await restored.stop();
+  await assert.rejects(fs.stat(disk.file), { code: "ENOENT" });
+  assert.equal(
+    (await new HistoryFile(sessionKey(b.c)).load()).threads[0].transcript[0]
+      .question,
+    "fork question",
+  );
+});
+test("compaction and clear round trip, cancelled requests never committed", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = bound(dir);
+  await f.start();
+  await f.cmd("");
+  await f.pane.s.ask("start");
+  await f.cmd("compact");
+  await f.pane.s.ask("after");
+  const job = f.pane.s.ask("cancel");
+  f.pane.s.active.abort();
+  await job;
+  await f.stop();
+  const g = bound(dir);
+  await g.start();
+  await g.cmd("");
+  assert.equal(g.pane.s.transcript.length, 2);
+  assert.equal(g.pane.s.memory, "ok");
+  assert.equal(g.pane.s.history.length, 3);
+  assert.equal(g.pane.s.boundary, 1);
+  g.c.ui.confirm = async () => true;
+  await g.cmd("clear");
+  await g.stop();
+  const h = bound(dir);
+  await h.start();
+  await h.cmd("");
+  assert.equal(h.pane.s.transcript.length, 0);
+  assert.equal(h.pane.s.memory, "");
+  await h.stop();
+});
+test("no-session stays in memory and untrusted identifiers cannot select arbitrary files", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = fixture();
+  await f.events.session_start({ reason: "startup" }, f.c);
+  await f.cmd("");
+  await f.pane.s.ask("secret");
+  await f.events.session_shutdown();
+  assert.deepEqual(await fs.readdir(dir), []);
+  assert.throws(() => new HistoryFile("../escape", dir));
+  const g = bound(dir, "../../evil");
+  assert.match(sessionKey(g.c), /^[0-9a-f]{64}$/);
+  process.env.PI_BTW_HISTORY = "off";
+  await g.start();
+  await g.cmd("new");
+  await g.pane.s.ask("private");
+  await g.stop();
+  assert.deepEqual(await fs.readdir(dir), []);
+});
+test("stale writers and corrupt history cannot overwrite valid or unknown data", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = bound(dir),
+    h = new History(f.c),
+    other = new History(f.c);
+  await Promise.all([h.load(), other.load()]);
+  h.create();
+  other.create();
+  assert(await h.save());
+  assert.equal(await other.save(), false);
+  const disk = new HistoryFile(sessionKey(f.c));
+  assert.equal((await disk.load()).active, h.data.active);
+  await fs.writeFile(disk.file, "not JSON");
+  const notices = [];
+  f.c.ui.notify = (m) => notices.push(m);
+  await f.start();
+  await f.cmd("");
+  await f.pane.s.ask("new");
+  await f.stop();
+  assert(notices.length > 0);
+  assert.equal(await fs.readFile(disk.file, "utf8"), "not JSON");
+});
+test("refuse linked history directories, linked files and private storage via tools", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = bound(dir),
+    disk = new HistoryFile(sessionKey(f.c)),
+    outside = path.join(dir, "outside");
+  await fs.mkdir(outside);
+  await fs.symlink(
+    outside,
+    disk.dir,
+    process.platform === "win32" ? "junction" : "dir",
+  );
+  await assert.rejects(disk.load());
+  await assert.rejects(disk.write("{}"));
+  await fs.unlink(disk.dir);
+  await fs.mkdir(disk.dir, { mode: 0o700 });
+  const target = path.join(outside, "data");
+  await fs.writeFile(target, "unchanged", { mode: 0o600 });
+  await fs.link(target, disk.file);
+  await assert.rejects(disk.load());
+  await assert.rejects(disk.write("{}"));
+  assert.equal(await fs.readFile(target, "utf8"), "unchanged");
+  await assert.rejects(
+    execute(dir, "ls", { path: "btw-aside" }, new AbortController().signal),
+  );
+});
+
+test("unsafe permissions, unknown versions and abandoned locks preserve disk state", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = bound(dir),
+    h = new History(f.c),
+    disk = new HistoryFile(sessionKey(f.c));
+  h.create();
+  assert(await h.save());
+  const original = await fs.readFile(disk.file, "utf8");
+  await fs.mkdir(disk.file + ".lock");
+  assert.equal(await h.save(), false);
+  assert.equal(await fs.readFile(disk.file, "utf8"), original);
+  if (process.platform !== "win32") {
+    await fs.chmod(disk.file, 0o644);
+    await assert.rejects(disk.load());
+    await fs.chmod(disk.file, 0o600);
+  }
+  await fs.writeFile(disk.file, JSON.stringify({ ...h.data, version: 99 }));
+  await assert.rejects(disk.load());
+  await fs.writeFile(
+    disk.file,
+    JSON.stringify({ ...h.data, key: "another session" }),
+  );
+  await assert.rejects(disk.load());
+});
+test("same extension instance changes parent, restores original and skips raw tool messages", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = bound(dir);
+  await f.start("startup");
+  await f.cmd("");
+  const s = f.pane.s;
+  s.history.push({
+    role: "toolResult",
+    toolName: "read",
+    content: [{ type: "text", text: "TOOL_PRIVATE" }],
+  });
+  await s.ask("saved");
+  const a = new HistoryFile(sessionKey(f.c));
+  const initial = f.c.sessionManager;
+  f.c.sessionManager = bound(dir, "another").c.sessionManager;
+  await f.start("new");
+  await f.cmd("");
+  assert.equal(f.pane.s.transcript.length, 0);
+  f.c.sessionManager = initial;
+  await f.start("resume");
+  await f.cmd("");
+  assert.equal(f.pane.s.transcript[0].question, "saved");
+  assert(!JSON.stringify(f.pane.s.history).includes("TOOL_PRIVATE"));
+  await f.stop();
+  assert(!/TOOL_PRIVATE/.test(await fs.readFile(a.file, "utf8")));
 });

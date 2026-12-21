@@ -50,6 +50,9 @@ export const formatDiscussion = (entries: Exchange[]) =>
     )
     .join("\n\n");
 export class Side {
+  changed: () => void = () => {};
+  draft = "";
+  threadId = "";
   base: ReturnType<typeof snapshot>;
   thinking: ReturnType<ExtensionAPI["getThinkingLevel"]>;
   history: Message[] = [];
@@ -156,6 +159,7 @@ export class Side {
         this.history.push(...pending, r);
         this.last = answer(r);
         this.transcript.push({ question: q, response: discussion + this.last });
+        this.changed();
         return;
       }
       throw Error();

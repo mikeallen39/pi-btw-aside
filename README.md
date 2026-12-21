@@ -37,7 +37,13 @@ Restart Pi or run `/reload` in an existing session. Try this in the main editor:
 
 **macOS** — Start Pi with `pi --tui-mode fullscreen` and use Tab and Ctrl+J without remapping Option. Mouse input requires a terminal that forwards mouse events. Regular mode remains keyboard-only. A visible main autocomplete menu keeps Tab. Hide BTW to use normal Tab completion, or disable `tabSwitch` in [config.ts](config.ts).
 
-The overlay covers the right 40% of the terminal by default. Each side conversation starts with a snapshot of the main context. Messages and retrieved files go to the selected Pi provider. Side history stays in memory until reset, reload or shutdown. Review [security boundaries](SECURITY.md) before use.
+The overlay covers the right 40% of the terminal by default. Messages and retrieved files go to the selected Pi provider.
+
+## Resume a discussion
+
+Run `/btw:new` to start another discussion without replacing the first. Use `/btw:history` to switch, or `/btw:delete` to select and confirm removal. Both commands accept a unique ID prefix from the pane header. After restarting Pi, use `/resume` to select the original main session, then `/btw` to reopen its last discussion. Finish or cancel a running answer before switching.
+
+**Local storage change in 0.3.0** — Completed questions, visible answers, and compaction summaries are saved as plain text under the Pi agent directory by default. Drafts, raw tool calls, provider credentials, and main snapshots are excluded. Answers can still contain sensitive text. Use `pi --no-session` or set `PI_BTW_HISTORY=off` before starting Pi for memory-only use. Review [storage and privacy](SECURITY.md).
 
 The [automated tests](TESTS.md) cover type checking, session isolation, scrolling, and file access controls. We also tested the published extension with a live model on Windows x64. Interactive terminal behavior on macOS and Linux still needs verification.
 
@@ -59,8 +65,10 @@ pi remove npm:pi-btw-aside
 | 主输入框命令 | 行为 |
 |---|---|
 | /btw [问题] | 新建或恢复，可立即提问 |
-| /btw:new | 放弃原旁路并按当前主会话重新建档 |
-| /btw:clear | 清除问答、摘要及草稿，保留原快照、模型与推理设置 |
+| /btw:new | 保留原讨论，以当前主会话快照开启独立讨论 |
+| /btw:history [编号] | 查看当前主会话的讨论列表，选择或输入唯一编号前缀切换 |
+| /btw:delete [编号] | 选择讨论并确认删除，删除当前讨论后切到另一条可用讨论 |
+| /btw:clear | 确认后清空当前讨论，保留编号，其他讨论不受影响 |
 | /btw:close | 隐藏，后台继续生成 |
 | /btw:refresh | 替换主快照，重新继承模型与推理等级，保留旁路历史 |
 | /btw:model [provider/id] | 查看并选择已配置模型，也可传完整标识 |
@@ -71,6 +79,14 @@ pi remove npm:pi-btw-aside
 | /btw:summarize | 用旁路模型总结可见问答，预览编辑并确认后发送 |
 
 发送操作自动隐藏窗口。预览中 Esc 放弃，提交编辑结果后另有确认框。空闲时触发主回复，忙时 followUp 排队。摘要与压缩会消耗模型额度，未自动压缩。主快照本身超过模型窗口时需缩小主上下文后刷新。刷新可能重复包含此前主动注入的讨论。
+
+## 恢复历史
+
+使用 `/resume` 回到原来的 Pi 主会话，再输入 `/btw`，即可继续上次选中的讨论。标题里的编号可用于 `/btw:history 12ab34cd` 或 `/btw:delete 12ab34cd`。切换前请等待生成结束或按 Esc 取消。列表按更新时间排序，● 标识当前讨论。每个主会话独立管理，分叉不会复制讨论。
+
+同一次运行中切换讨论时保留各自的草稿和模型设置。重启或重载后，第一次打开对应讨论时根据当前主会话重新建立上下文快照，继承当前模型与推理等级，并恢复旁路文字问答和压缩摘要。不会自动发送消息。Pi 需要先有已保存的主会话才能通过 `/resume` 找回它。仅在空白会话使用 BTW 时，Pi 可能尚未创建主会话文件。
+
+**从 0.3.0 起默认本地明文保存**。不需要保存时，在启动 Pi 前设置环境变量 `PI_BTW_HISTORY=off`（PowerShell 用 `$env:PI_BTW_HISTORY="off"`，macOS/Linux 用 `PI_BTW_HISTORY=off pi`），或使用 `pi --no-session`。禁用不会删除已有文件。详见 [安全说明](SECURITY.md)。
 
 ## 键盘和窗口
 

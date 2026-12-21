@@ -32,6 +32,7 @@ function requireSafe(ok: unknown): asserts ok {
   if (!ok) throw Error("denied");
 }
 function component(name: string) {
+  requireSafe(name.toLowerCase() !== "btw-aside");
   requireSafe(
     !/[<>:"|?*\x00-\x1f]|[ .]$/.test(name) &&
       !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name),
@@ -52,6 +53,9 @@ export async function execute(
   // Reject redirected working directories, including replaced project roots.
   requireSafe(!path.resolve(cwd).startsWith("\\\\"));
   const root = await fs.realpath(cwd);
+  requireSafe(
+    !root.split(path.sep).some((part) => part.toLowerCase() === "btw-aside"),
+  );
   requireSafe(path.relative(root, path.resolve(cwd)) === "");
   requireSafe(root !== path.parse(root).root && !root.startsWith("\\\\"));
   requireSafe(
