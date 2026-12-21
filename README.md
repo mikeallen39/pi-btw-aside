@@ -7,7 +7,7 @@
 
 [Automated tests passed](https://github.com/mikeallen39/pi-btw-aside/actions/runs/50738793726) on **Windows, macOS, and Linux** with Node.js 24 and Pi SDK 1.10.0.
 
-Ask a side question while Pi keeps working. Open a right-hand overlay with `/btw`, explore code with read-only tools, and send a discussion back to the main agent only after preview and confirmation.
+Ask a side question while Pi keeps working. Open `/btw` to explore code, resume past discussions, or review a proposed file change without interrupting the main agent.
 
 ![Pi runs five retry tests while BTW explains the backoff delays](assets/parallel.gif)
 
@@ -38,6 +38,12 @@ Restart Pi or run `/reload` in an existing session. Try this in the main editor:
 **macOS** — Start Pi with `pi --tui-mode fullscreen` and use Tab and Ctrl+J without remapping Option. Mouse input requires a terminal that forwards mouse events. Regular mode remains keyboard-only. A visible main autocomplete menu keeps Tab. Hide BTW to use normal Tab completion, or disable `tabSwitch` in [config.ts](config.ts).
 
 The overlay covers the right 40% of the terminal by default. Messages and retrieved files go to the selected Pi provider.
+
+## Review file changes
+
+Starting with 0.3.0, BTW can propose `edit` and `write` changes inside the project by default. **Every file change needs your approval.** Scroll through the diff in the side pane. At the bottom, press **Ctrl+Y**, then **Enter** to apply just that change, or **Esc** to reject it. Hiding the pane keeps the request pending. If the original file changes during review, BTW refuses the stale proposal.
+
+Only UTF-8 text in existing directories is supported. There is no shell, delete tool, or blanket approval. Review code before accepting it, especially files used by build scripts or file watchers.
 
 ## Resume a discussion
 
@@ -79,6 +85,10 @@ pi remove npm:pi-btw-aside
 | /btw:summarize | 用旁路模型总结可见问答，预览编辑并确认后发送 |
 
 发送操作自动隐藏窗口。预览中 Esc 放弃，提交编辑结果后另有确认框。空闲时触发主回复，忙时 followUp 排队。摘要与压缩会消耗模型额度，未自动压缩。主快照本身超过模型窗口时需缩小主上下文后刷新。刷新可能重复包含此前主动注入的讨论。
+
+## 文件变更确认
+
+默认提供 `edit`（替换唯一匹配的文本）和 `write`（新建或整体替换），每次只处理项目内一个文件。右侧显示路径、字节数、末尾换行及差异。滚到末尾后按 **Ctrl+Y**，看到确认提示后再按 **Enter** 写入；按 **Esc** 拒绝。隐藏只会暂停等待，重新打开 `/btw` 即可继续审查。每次变更都需独立确认，已执行的写入不会因取消对话或删除历史而回滚。
 
 ## 恢复历史
 

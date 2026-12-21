@@ -1,9 +1,11 @@
+import { requireSafe, component, projectPath } from "./paths.ts";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { createReadTool } from "@earendil-works/pi-coding-agent";
 import type { Tool, ToolCall, Message } from "@earendil-works/pi-ai";
 
-export const tools: Tool[] = ["read", "ls", "find", "grep"].map((name) => ({
+import { changes, change, type Review } from "./changes.ts";
+const readTools: Tool[] = ["read", "ls", "find", "grep"].map((name) => ({
   name,
   description: (
     {
@@ -28,101 +30,24 @@ export const tools: Tool[] = ["read", "ls", "find", "grep"].map((name) => ({
     additionalProperties: false,
   },
 }));
-function requireSafe(ok: unknown): asserts ok {
-  if (!ok) throw Error("denied");
-}
-function component(name: string) {
-  requireSafe(name.toLowerCase() !== "btw-aside");
-  requireSafe(
-    !/[<>:"|?*\x00-\x1f]|[ .]$/.test(name) &&
-      !/^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(name),
-  );
-  requireSafe(
-    !/^(\.|node_modules$|appdata$|user data$|firefox$|chromium$|chrome$|edge$|profiles$|key4\.db|web data|history$|local storage|session storage|windows$|system32$|keychains?$|credentials?|secrets?|auth\.json|id_(rsa|ed25519|ecdsa|dsa)|login data|cookies|local state|places\.sqlite|logins\.json|known_hosts)|\.(pem|pfx|key|kdbx|p12|ppk|jks|sqlite|db)$/i.test(
-      name,
-    ),
-  );
-}
+export const tools = [...readTools, ...changes];
 export async function execute(
   cwd: string,
   name: string,
   args: Record<string, unknown>,
   signal: AbortSignal,
+  review?: Review,
 ) {
-  requireSafe(tools.some((t) => t.name === name));
-  // Reject redirected working directories, including replaced project roots.
-  requireSafe(!path.resolve(cwd).startsWith("\\\\"));
-  const root = await fs.realpath(cwd);
-  requireSafe(
-    !root.split(path.sep).some((part) => part.toLowerCase() === "btw-aside"),
-  );
-  requireSafe(path.relative(root, path.resolve(cwd)) === "");
-  requireSafe(root !== path.parse(root).root && !root.startsWith("\\\\"));
-  requireSafe(
-    !/(?:^|[\\/])(?:\.ssh|\.pi|\.aws|\.gnupg|AppData|Keychains|User Data|\.mozilla|\.config[\\/](?:chromium|google-chrome))(?:[\\/]|$)/i.test(
-      root,
-    ),
-  );
-  const raw = args.path ?? ".";
-  requireSafe(
-    typeof raw === "string" &&
-      !path.isAbsolute(raw) &&
-      !raw.startsWith("\\") &&
-      !raw.includes(":"),
-  );
-  const pieces = raw.split(/[\\/]/).filter((x) => x && x !== ".");
-  requireSafe(pieces.length < 64);
-  async function inspect(file: string) {
-    signal.throwIfAborted();
-    const rel = path.relative(root, file);
-    requireSafe(!path.isAbsolute(rel) && !rel.startsWith(".."));
-    const stat = await fs.lstat(file);
-    requireSafe(
-      !stat.isSymbolicLink() &&
-        (stat.isDirectory() || (stat.isFile() && stat.nlink === 1)),
-    );
-    requireSafe((await fs.realpath(file)) === file);
-    return stat;
+  if (changes.some((t) => t.name === name)) {
+    requireSafe(typeof review === "function");
+    return change(cwd, name, args, signal, review);
   }
-  let target = root;
-  for (const part of pieces) {
-    component(part);
-    target = path.join(target, part);
-    await inspect(target);
-  }
-  let bytes = 0;
-  async function readFile(file: string) {
-    const st = await inspect(file);
-    requireSafe(
-      st.isFile() &&
-        st.size <= 1024 * 1024 &&
-        (bytes += st.size) <= 8 * 1024 * 1024,
-    );
-    const fd = await fs.open(file, "r");
-    try {
-      const opened = await fd.stat();
-      requireSafe(
-        opened.isFile() &&
-          opened.dev === st.dev &&
-          opened.ino === st.ino &&
-          opened.nlink === 1,
-      );
-      await inspect(file);
-      const buf = Buffer.alloc(st.size);
-      let pos = 0;
-      while (pos < buf.length) {
-        signal.throwIfAborted();
-        const { bytesRead } = await fd.read(buf, pos, buf.length - pos, pos);
-        if (!bytesRead) break;
-        pos += bytesRead;
-      }
-      const b = buf.subarray(0, pos);
-      requireSafe(!b.includes(0));
-      return b;
-    } finally {
-      await fd.close();
-    }
-  }
+  requireSafe(readTools.some((t) => t.name === name));
+  const { root, target, inspect, readFile, overBudget } = await projectPath(
+    cwd,
+    args.path ?? ".",
+    signal,
+  );
   if (name === "read") {
     const offset = Number(args.offset ?? 1),
       limit = Number(args.limit ?? 300);
@@ -189,18 +114,19 @@ export async function execute(
     }
   }
   await visit(target, 0);
-  if (count > 1500 || out.length >= 100 || bytes > 8388608) out.push("[limit]");
+  if (count > 1500 || out.length >= 100 || overBudget()) out.push("[limit]");
   return out.join("\n") || "[no visible matches]";
 }
 export async function dispatch(
   cwd: string,
   t: ToolCall,
   signal: AbortSignal,
+  review?: Review,
 ): Promise<Message> {
   let text = "Denied or unavailable",
     isError = true;
   try {
-    text = await execute(cwd, t.name, t.arguments, signal);
+    text = await execute(cwd, t.name, t.arguments, signal, review);
     isError = false;
   } catch {
     signal.throwIfAborted();

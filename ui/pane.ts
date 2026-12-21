@@ -15,10 +15,12 @@ import {
   getSelectListTheme,
 } from "@earendil-works/pi-coding-agent";
 import { Scroll } from "./scroll.ts";
+import { ReviewView } from "./review.ts";
 import type { Side } from "../session.ts";
 export const clean = (s: string) =>
   s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]/g, "");
 export class Pane {
+  reviewView = new ReviewView();
   input: Editor;
   dispose = () => {};
   activate = () => {};
@@ -59,7 +61,7 @@ export class Pane {
       if (e.y === 0 && e.x >= e.width - 3) this.close();
       else {
         this.activate();
-        if (e.y >= this.editorRow && e.width >= 10)
+        if (!this.s.review && e.y >= this.editorRow && e.width >= 10)
           this.input.handleMouse({
             ...e,
             x: Math.max(0, e.x - 2),
@@ -70,12 +72,19 @@ export class Pane {
       return { handled: true, render: true };
     }
     if (e.type === "wheel") {
-      this.scroll.move(Math.sign(e.wheelDelta ?? 0) * 3);
+      (this.s.review ? this.reviewView : this.scroll).move(
+        Math.sign(e.wheelDelta ?? 0) * 3,
+      );
       this.tui.requestRender();
       return { handled: true };
     }
   }
   handleInput(d: string) {
+    if (this.s.review) {
+      this.reviewView.input(this.s.review, d);
+      this.tui.requestRender();
+      return;
+    }
     const keys = {
       up: -1,
       down: 1,
@@ -115,6 +124,9 @@ export class Pane {
         1 + name.length + Math.max(0, w - 4 - visibleWidth(name)),
       ) + "[×]",
     );
+    if (s.review && w >= 10 && rows >= 4)
+      return [header, ...this.reviewView.render(s.review, w, rows - 1, active)];
+    this.reviewView.disarm();
     if (w < 10 || rows < 4)
       return [w < 10 ? "[×]".slice(-w).padStart(w) : header];
     const inner = w - 3;

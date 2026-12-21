@@ -22,6 +22,7 @@ export default function (pi: ExtensionAPI) {
   let dialog = false;
   let detach = () => {};
   function hide() {
+    paneRef?.reviewView.disarm();
     handle?.setHidden(true);
     detach();
   }
@@ -77,6 +78,10 @@ export default function (pi: ExtensionAPI) {
             finish = () => done();
             s.draw = () => t.requestRender();
             const pane = new Pane(s, t, hide);
+            s.notifyReview = () => {
+              if (!handle?.isFocused())
+                c.ui.notify("BTW 有待确认的文件差异，请切回 /btw 查看", "info");
+            };
             paneRef = pane;
             if (s.draft) pane.input.setText(s.draft);
             pane.isActive = () => !!handle?.isFocused();
@@ -87,12 +92,15 @@ export default function (pi: ExtensionAPI) {
             const input = pane.handleInput.bind(pane);
             pane.handleInput = (d) => {
               if (tabSwitch && matchesKey(d, "tab")) {
+                pane.reviewView.disarm();
                 if (!isKeyRepeat(d) && !isKeyRelease(d)) handle?.unfocus();
                 return;
               }
               const action = actions.find((a) => matchesKey(d, keys[a]));
-              if (action) shortcut(action, c);
-              else input(d);
+              if (action) {
+                pane.reviewView.disarm();
+                shortcut(action, c);
+              } else input(d);
             };
             return pane;
           },

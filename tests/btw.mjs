@@ -215,7 +215,7 @@ test("allowlist, traversal, hard links and external directory links", async (t) 
     );
   assert.deepEqual(
     tools.map((x) => x.name),
-    ["read", "ls", "find", "grep"],
+    ["read", "ls", "find", "grep", "edit", "write"],
   );
   for (const n of ["bash", "write", "edit", "mcp", "constructor"])
     await assert.rejects(run(n));
@@ -720,4 +720,233 @@ test("same extension instance changes parent, restores original and skips raw to
   assert(!JSON.stringify(f.pane.s.history).includes("TOOL_PRIVATE"));
   await f.stop();
   assert(!/TOOL_PRIVATE/.test(await fs.readFile(a.file, "utf8")));
+});
+
+test("review gates UTF-8 creation, exact edits and full replacements", async (t) => {
+  const dir = await sandboxHistory(t),
+    root = path.join(dir, "project");
+  // Use a dedicated Pi profile outside the target project.
+  process.env.PI_CODING_AGENT_DIR = path.join(dir, "profile");
+  await fs.mkdir(root);
+  const file = path.join(root, "demo.txt"),
+    sig = new AbortController().signal;
+  const write = (content, review) =>
+    execute(root, "write", { path: "demo.txt", content }, sig, review);
+  await assert.rejects(write("create"));
+  await assert.rejects(
+    write("create", async (preview) => {
+      assert.match(preview, /CREATE.*demo.txt/);
+      return false;
+    }),
+  );
+  await assert.rejects(fs.stat(file), { code: "ENOENT" });
+  await write("你好\r\n", async (preview) => {
+    assert.match(preview, /你好/);
+    return true;
+  });
+  assert.equal(await fs.readFile(file, "utf8"), "你好\r\n");
+  let count = 0;
+  await execute(
+    root,
+    "edit",
+    { path: "demo.txt", oldText: "好", newText: "们" },
+    sig,
+    async (preview) => {
+      assert.match(preview, /-.*你好/);
+      assert.match(preview, /\+.*你们/);
+      count++;
+      return true;
+    },
+  );
+  assert.equal(await fs.readFile(file, "utf8"), "你们\r\n");
+  await write("different", async (p) => {
+    count++;
+    assert.match(p, /REPLACE/);
+    return true;
+  });
+  assert.equal(count, 2);
+  assert.equal(await fs.readFile(file, "utf8"), "different");
+  await assert.rejects(
+    execute(
+      root,
+      "edit",
+      { path: "demo.txt", oldText: "f", newText: "F" },
+      sig,
+      async () => true,
+    ),
+  );
+  assert.deepEqual(await fs.readdir(root), ["demo.txt"]);
+});
+test("changed files, new files and symlink swaps invalidate approvals", async (t) => {
+  const dir = await sandboxHistory(t);
+  process.env.PI_CODING_AGENT_DIR = path.join(dir, "profile");
+  const root = path.join(dir, "project"),
+    sub = path.join(root, "sub"),
+    outside = path.join(dir, "outside");
+  await fs.mkdir(sub, { recursive: true });
+  await fs.mkdir(outside);
+  const target = path.join(sub, "a"),
+    run = (file, review) =>
+      execute(
+        root,
+        "write",
+        { path: file, content: "next" },
+        new AbortController().signal,
+        review,
+      );
+  await assert.rejects(
+    run("sub/a", async () => {
+      await fs.writeFile(target, "main");
+      return true;
+    }),
+  );
+  await assert.rejects(
+    run("sub/a", async () => {
+      await fs.writeFile(target, "main changed");
+      return true;
+    }),
+  );
+  assert.equal(await fs.readFile(target, "utf8"), "main changed");
+  await assert.rejects(
+    run("sub/a", async () => {
+      await fs.rename(sub, path.join(root, "prior"));
+      await fs.symlink(
+        outside,
+        sub,
+        process.platform === "win32" ? "junction" : "dir",
+      );
+      return true;
+    }),
+  );
+  let asked = 0;
+  await fs.link(path.join(root, "prior", "a"), path.join(root, "hard"));
+  for (const file of [
+    "../escape",
+    "sub/b",
+    "hard",
+    "a:ads",
+    ".env",
+    ".git/config",
+    "auth.json",
+    "../outside/a",
+    path.join(root, "bad"),
+    "btw-aside/test",
+    "id_rsa",
+    "con.txt",
+    "file\x1b.txt",
+  ]) {
+    await assert.rejects(
+      run(file, async () => {
+        asked++;
+        return true;
+      }),
+    );
+  }
+  assert.equal(asked, 0);
+  assert.deepEqual(await fs.readdir(outside), []);
+});
+test("each agent write needs a fresh visible review, approval and explicit confirmation", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = fixture();
+  process.env.PI_CODING_AGENT_DIR = path.join(dir, "profile");
+  f.c.cwd = dir;
+  const stream = f.c.modelRegistry.streamSimple;
+  let first = true;
+  f.c.modelRegistry.streamSimple = (...args) => {
+    const events = stream(...args);
+    if (first) {
+      first = false;
+      events.result = async () => ({
+        role: "assistant",
+        stopReason: "toolUse",
+        content: ["one", "two"].map((id) => ({
+          type: "toolCall",
+          name: "write",
+          id,
+          arguments: { path: id + ".txt", content: "safe" },
+        })),
+      });
+    }
+    return events;
+  };
+  await f.cmd("");
+  const p = f.pane,
+    job = p.s.ask("write two");
+  const until = async (fn) => {
+    for (let i = 0; i < 200 && !fn(); i++)
+      await new Promise((r) => setTimeout(r, 5));
+    assert(fn());
+  };
+  await until(() => p.s.review);
+  p.handleInput("\x19");
+  p.handleInput("\r");
+  assert(p.s.review);
+  assert.match(p.render(42).join("\n"), /CREATE.*one.txt/);
+  p.handleInput("\r");
+  assert(p.s.review);
+  p.render(42);
+  p.handleInput("\x19");
+  assert.match(p.render(42).join("\n"), /Enter 确认/);
+  p.handleInput("\r");
+  await until(() => p.s.review?.preview.includes("two.txt"));
+  p.handleInput("\r");
+  assert(p.s.review);
+  p.handleInput("\x1b");
+  await job;
+  assert.equal(await fs.readFile(path.join(dir, "one.txt"), "utf8"), "safe");
+  await assert.rejects(fs.stat(path.join(dir, "two.txt")), { code: "ENOENT" });
+  assert.deepEqual(
+    f.calls[1].messages
+      .filter((m) => m.role === "toolResult")
+      .map((m) => m.isError),
+    [false, true],
+  );
+});
+
+test("long reviews need scrolling; hide and shutdown cannot approve writes", async (t) => {
+  const dir = await sandboxHistory(t),
+    f = fixture();
+  process.env.PI_CODING_AGENT_DIR = path.join(dir, "profile");
+  f.c.cwd = dir;
+  const stream = f.c.modelRegistry.streamSimple;
+  f.c.modelRegistry.streamSimple = (...args) => {
+    const events = stream(...args);
+    events.result = async () => ({
+      role: "assistant",
+      stopReason: "toolUse",
+      content: [
+        {
+          type: "toolCall",
+          name: "write",
+          id: "big",
+          arguments: { path: "long.txt", content: "多行文本\n".repeat(60) },
+        },
+      ],
+    });
+    return events;
+  };
+  await f.cmd("");
+  const p = f.pane,
+    job = p.s.ask("long");
+  for (let i = 0; i < 200 && !p.s.review; i++)
+    await new Promise((r) => setTimeout(r, 5));
+  assert(p.s.review);
+  p.render(40);
+  p.handleInput("\x19");
+  p.render(40);
+  p.handleInput("\r");
+  assert(p.s.review);
+  p.handleInput("\x1b[F");
+  p.render(40);
+  p.handleInput("\x19");
+  assert.match(p.render(40).join("\n"), /Enter 确认/);
+  await f.cmd("close");
+  await f.cmd("");
+  p.render(40);
+  p.handleInput("\r");
+  assert(p.s.review);
+  await f.events.session_shutdown();
+  await job;
+  assert(!p.s.review);
+  assert.deepEqual(await fs.readdir(dir), []);
 });
