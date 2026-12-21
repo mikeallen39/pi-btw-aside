@@ -5,8 +5,10 @@ Ask a side question while Pi keeps working. Open a right-hand overlay with `/btw
 ## Quick start
 
 ```sh
-pi install git:github.com/mikeallen39/pi-btw-aside
+pi install npm:pi-btw-aside
 ```
+
+Alternatively, install from GitHub with `pi install git:github.com/mikeallen39/pi-btw-aside`. Choose one installation source.
 
 Restart Pi or run `/reload` in an existing session. Try this in the main editor:
 
@@ -26,7 +28,7 @@ The overlay covers the right 40% of the terminal by default. Each side conversat
 
 ```sh
 pi -e git:github.com/mikeallen39/pi-btw-aside
-pi remove git:github.com/mikeallen39/pi-btw-aside
+pi remove npm:pi-btw-aside
 ```
 
 ## 使用
@@ -66,3 +68,6 @@ Pi 默认 Alt+B 向左移词，扩展快捷键可能覆盖它或被其他绑定�
 - ui 使用 Pi Input、Markdown、getMarkdownTheme、matchesKey、truncateToWidth、handleMouse、requestRender。commands.ts 使用 copyToClipboard、ui.editor、ui.confirm、sendMessage。
 - 后续优先验证跨终端焦点和鼠标，改进超长记录的增量排版、上下文预算及摘要分块。当前完整历史留在内存，大段流式 Markdown 可能增加绘制开销。
 
+## License
+
+[MIT](LICENSE) © 2026 mikeallen39
