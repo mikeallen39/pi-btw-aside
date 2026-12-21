@@ -1,8 +1,11 @@
 # Pi BTW Aside
 
 [![Cross-platform tests](https://github.com/mikeallen39/pi-btw-aside/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mikeallen39/pi-btw-aside/actions/workflows/ci.yml)
+[![npm version](https://img.shields.io/npm/v/pi-btw-aside)](https://www.npmjs.com/package/pi-btw-aside)
+[![Monthly npm downloads](https://img.shields.io/npm/dm/pi-btw-aside)](https://www.npmjs.com/package/pi-btw-aside)
+[![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-Windows · macOS · Linux &nbsp;|&nbsp; Node.js 24 · Pi SDK 1.10.0
+[Automated tests passed](https://github.com/mikeallen39/pi-btw-aside/actions/runs/50738793726) on **Windows, macOS, and Linux** with Node.js 24 and Pi SDK 1.10.0.
 
 Ask a side question while Pi keeps working. Open a right-hand overlay with `/btw`, explore code with read-only tools, and send a discussion back to the main agent only after preview and confirmation.
 
@@ -28,9 +31,11 @@ Use **Alt+O** to switch focus, **Alt+B** to hide or restore, and **Esc** to canc
 
 The overlay covers the right 40% of the terminal by default. Each side conversation starts with a snapshot of the main context. Messages and retrieved files go to the selected Pi provider. Side history stays in memory until reset, reload or shutdown. Review [security boundaries](SECURITY.md) before use.
 
-**Preview release** · Checked with Pi 1.10.0 on Windows x64 using offline tests. The demo uses a live provider and the published extension. Other terminals and providers still need testing. See [test notes](TESTS.md).
+The [automated tests](TESTS.md) cover type checking, session isolation, scrolling, and file access controls. We also tested the published extension with a live model on Windows x64. Interactive terminal behavior on macOS and Linux still needs verification.
 
 ## 中文使用指南
+
+**Windows、macOS 和 Linux 均已通过[自动化测试](https://github.com/mikeallen39/pi-btw-aside/actions/runs/50738793726)。** 测试环境为 Node.js 24 和 Pi SDK 1.10.0。Windows x64 已完成真实模型对话演示，macOS 和 Linux 的终端交互与快捷键仍待实测。
 
 用上方命令安装，重启 Pi 或运行 `/reload`。需要临时试用或卸载时可分别执行以下命令。
 
