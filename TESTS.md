@@ -11,7 +11,17 @@ Node 24，同版 Pi SDK，tests/btw.mjs 最终 6 组通过、0 失败。最初�
 5. 模拟空闲打开、模型发出 bash 调用被拒绝、刷新保留问答、清除历史。
 6. 未返回的主工具交换被排除、两个模拟流并发、中文长代码块尾部仍可见且行宽合规。
 
-复现时在独立测试副本使用 Node 24，父目录开发依赖准备 @earendil-works/pi-coding-agent@1.10.0、同版本 pi-ai 和 pi-tui、TypeScript 和 @types/node。运行 node tests/btw.mjs。测试需要允许在当前目录建立临时联接与硬链接。
+## 跨平台自动化测试
+
+每次推送到 main、提交拉取请求或手动触发时，[GitHub Actions](https://github.com/mikeallen39/pi-btw-aside/actions/workflows/ci.yml) 在 Windows、macOS 和 Ubuntu 上独立运行。README 徽章显示 main 分支的整体结果。Windows 使用目录联接，macOS 和 Linux 使用目录符号链接。三个系统均验证硬链接和跨目录读取限制。
+
+使用 Node.js 24，在仓库根目录依次执行以下命令。测试需要允许创建临时链接，不需要模型凭据。
+
+```sh
+npm ci --ignore-scripts
+npm run typecheck
+npm test
+```
 
 ## 尚未实测的验收流程
 

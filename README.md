@@ -1,5 +1,9 @@
 # Pi BTW Aside
 
+[![Cross-platform tests](https://github.com/mikeallen39/pi-btw-aside/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mikeallen39/pi-btw-aside/actions/workflows/ci.yml)
+
+Windows · macOS · Linux &nbsp;|&nbsp; Node.js 24 · Pi SDK 1.10.0
+
 Ask a side question while Pi keeps working. Open a right-hand overlay with `/btw`, explore code with read-only tools, and send a discussion back to the main agent only after preview and confirmation.
 
 ![Pi runs five retry tests while BTW explains the backoff delays](assets/parallel.gif)

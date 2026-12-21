@@ -165,7 +165,7 @@ test("overlay focus, input, scroll, resize, hide and shutdown", async () => {
   assert.equal(f.disposed, 1);
   assert(p.s.active?.signal.aborted || !p.s.active);
 });
-test("allowlist, traversal, hardlink and directory junction", async (t) => {
+test("allowlist, traversal, hard links and external directory links", async (t) => {
   const tmp = await fs.mkdtemp(path.resolve("btw-test-"));
   t.after(() => fs.rm(tmp, { recursive: true, force: true }));
   const root = path.join(tmp, "project"),
@@ -174,7 +174,11 @@ test("allowlist, traversal, hardlink and directory junction", async (t) => {
   await fs.mkdir(outside);
   await fs.writeFile(path.join(outside, "secret.txt"), "outside");
   await fs.writeFile(path.join(root, "a.txt"), "hello");
-  await fs.symlink(outside, path.join(root, "link"), "junction");
+  await fs.symlink(
+    outside,
+    path.join(root, "link"),
+    process.platform === "win32" ? "junction" : "dir",
+  );
   await fs.link(path.join(outside, "secret.txt"), path.join(root, "hard"));
   const run = (name, path = ".") =>
     execute(
@@ -199,6 +203,8 @@ test("allowlist, traversal, hardlink and directory junction", async (t) => {
   ])
     await assert.rejects(run("read", p));
   assert.equal(await run("read", "a.txt"), "hello");
+  for (const name of ["find", "ls", "grep"])
+    await assert.rejects(run(name, "link"));
   assert.equal(await run("ls"), "a.txt");
   assert.match(await run("grep"), /a.txt:1 hello/);
   assert.equal(
