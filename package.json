@@ -1,0 +1,10 @@
+{
+  "name": "pi-btw-aside",
+  "version": "0.1.0",
+  "description": "Ask side questions in a read-only overlay while Pi keeps working.",
+  "repository": "github:mikeallen39/pi-btw-aside",
+  "keywords": ["pi-package", "pi-extension", "btw", "sidechat"],
+  "private": true,
+  "type": "module",
+  "pi": { "extensions": ["./index.ts"] }
+}
