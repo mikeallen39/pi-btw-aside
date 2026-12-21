@@ -3,7 +3,7 @@ import {
   type ExtensionAPI,
   type ExtensionContext,
 } from "@earendil-works/pi-coding-agent";
-import { user, type Side } from "./session.ts";
+import { user, formatDiscussion, type Side } from "./session.ts";
 import { clean } from "./ui/pane.ts";
 
 export function registerTransfers(
@@ -28,7 +28,7 @@ export function registerTransfers(
           return;
         }
         if (s.active) return c.ui.notify("BTW 正在运行", "warning");
-        let text = s.transcript.join("\n\n");
+        let text = formatDiscussion(s.transcript);
         if (cmd !== "inject") {
           let summary = "";
           await s.run(async (signal) => {
@@ -41,7 +41,7 @@ export function registerTransfers(
                     cmd === "compact"
                       ? s.memory +
                           "\n" +
-                          s.transcript.slice(s.boundary).join("\n\n")
+                          formatDiscussion(s.transcript.slice(s.boundary))
                       : text,
                   ),
                 ],

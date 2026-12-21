@@ -27,8 +27,22 @@ function fixture() {
     hidden = false,
     disposed = 0,
     pane;
-  const tui = { requestRender() {}, terminal: { rows: 20 } };
+  const editor = { isShowingAutocomplete: () => false },
+    listeners = new Set();
+  let widget;
+  const tui = {
+    requestRender() {},
+    terminal: { rows: 20 },
+    getFocusedComponent: () => (focused && pane ? pane : editor),
+  };
   const ui = {
+    onTerminalInput(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    setWidget(key, build) {
+      widget = build?.();
+    },
     custom: (factory, o) =>
       new Promise((resolve) => {
         pane = factory(tui, null, null, () => {
@@ -43,7 +57,10 @@ function fixture() {
             focused = false;
           },
           isFocused: () => focused,
-          setHidden: (v) => (hidden = v),
+          setHidden: (v) => {
+            hidden = v;
+            focused = !v;
+          },
           isHidden: () => hidden,
         });
       }),
@@ -83,6 +100,15 @@ function fixture() {
   };
   extension(pi);
   return {
+    listeners,
+    editor,
+    tui,
+    get widget() {
+      return widget;
+    },
+    get hidden() {
+      return hidden;
+    },
     c,
     pi,
     main,
@@ -140,7 +166,7 @@ test("overlay focus, input, scroll, resize, hide and shutdown", async () => {
   assert(!f.focused);
   await f.shortcuts["alt+o"](f.c);
   assert(f.focused);
-  assert.equal(p.input.getValue(), "x");
+  assert.equal(p.input.getText(), "x");
   p.s.partial = Array.from(
     { length: 1200 },
     (_, i) => "中文🙂 " + i + "\n",
@@ -288,4 +314,165 @@ test("long highlighted code, busy main tool snapshot and two streams", async () 
   const lines = p.render(42);
   assert(lines.some((l) => l.includes("TAIL")));
   assert(lines.every((l) => visibleWidth(l) <= 42));
+});
+test("Tab switches only between the two editors, clicks restore focus, close preserves draft", async () => {
+  const f = fixture();
+  await f.cmd("");
+  const p = f.pane;
+  const tab = () => [...f.listeners][0]?.("\t");
+  p.handleInput("x");
+  p.handleInput("\t");
+  assert(!f.focused);
+  f.editor.isShowingAutocomplete = () => true;
+  assert.equal(tab(), undefined);
+  f.editor.isShowingAutocomplete = () => false;
+  assert(tab().consume);
+  assert(f.focused);
+  f.widget.handleMouse({ type: "click", button: "left" });
+  assert(!f.focused);
+  p.handleMouse({ type: "click", button: "left", x: 4, y: 2, width: 40 });
+  assert(f.focused);
+  assert.match(p.render(40)[0], /● BTW/);
+  p.handleMouse({ type: "click", button: "left", x: 39, y: 0, width: 40 });
+  assert(f.hidden);
+  assert.equal(f.listeners.size, 0);
+  assert(!f.widget);
+  await f.cmd("");
+  assert.equal(p.input.getText(), "x");
+  assert.equal(f.listeners.size, 1);
+  f.events.session_shutdown();
+  assert.equal(f.listeners.size, 0);
+});
+test("multiline editing, wrapping, busy input, keyboard and narrow layouts", async () => {
+  const f = fixture();
+  await f.cmd("");
+  const p = f.pane;
+  p.handleInput("a");
+  p.handleInput("\n");
+  p.handleInput("b");
+  assert.equal(p.input.getText(), "a\nb");
+  p.handleInput("\x1b[13;2u");
+  assert.equal(p.input.getText(), "a\nb\n");
+  p.input.insertTextAtCursor("界🙂".repeat(60));
+  for (const rows of [4, 8, 24])
+    for (const width of [8, 10, 25, 42]) {
+      f.tui.terminal.rows = rows;
+      const lines = p.render(width);
+      assert(lines.length <= rows);
+      assert(lines.every((l) => visibleWidth(l) <= width));
+    }
+  const work = p.s.ask("first");
+  p.handleInput("\r");
+  assert(p.input.getText().startsWith("a\nb"));
+  await work;
+  p.input.setText("question\nnumber two");
+  p.handleInput("\r");
+  assert.equal(p.s.question, "question\nnumber two");
+  assert.equal(p.input.getText(), "");
+});
+test("visible text streams before completion with separate question and answer labels", async () => {
+  const f = fixture();
+  await f.cmd("");
+  const p = f.pane;
+  let release, ready;
+  const gate = new Promise((r) => (release = r)),
+    waiting = new Promise((r) => (ready = r));
+  f.c.modelRegistry.streamSimple = () => ({
+    async *[Symbol.asyncIterator]() {
+      for (const delta of ["first", " chunk"])
+        yield { type: "text_delta", contentIndex: 0, delta };
+      ready();
+      await gate;
+      yield { type: "text_end", contentIndex: 0, content: "first chunk!" };
+    },
+    result: async () => ({
+      role: "assistant",
+      stopReason: "stop",
+      content: [{ type: "text", text: "first chunk!" }],
+    }),
+  });
+  const work = p.s.ask("question?");
+  await waiting;
+  const during = p.render(44).join("\n");
+  assert.match(during, /You.*question\?.*BTW.*first chunk/s);
+  assert(p.s.active);
+  release();
+  await work;
+  assert.match(p.render(44).join("\n"), /You.*question\?.*BTW.*first chunk!/s);
+});
+test("Pi fullscreen routes SGR clicks, Tab, pasted lines and IME drafts", async (t) => {
+  const { Editor, TuiAltScreen } = await import("@earendil-works/pi-tui");
+  const { getSelectListTheme } =
+    await import("@earendil-works/pi-coding-agent");
+  let send, pane, bar;
+  const terminal = {
+    columns: 100,
+    rows: 24,
+    start(fn) {
+      send = fn;
+    },
+    stop() {},
+    write() {},
+    showCursor() {},
+    hideCursor() {},
+    restoreOnExit() {},
+  };
+  const tui = new TuiAltScreen(terminal);
+  const main = new Editor(tui, {
+    borderColor: (s) => s,
+    selectList: getSelectListTheme(),
+  });
+  tui.addChild(main);
+  tui.setFocus(main);
+  const f = fixture();
+  const ui = f.c.ui;
+  ui.onTerminalInput = (fn) => tui.addInputListener(fn);
+  ui.setWidget = (_, build) => {
+    if (bar) tui.removeChild(bar);
+    bar = build?.();
+    if (bar) tui.addChild(bar);
+  };
+  ui.custom = (factory, opts) =>
+    new Promise((resolve) => {
+      pane = factory(tui, null, null, () => {
+        h.hide();
+        pane.dispose();
+        resolve();
+      });
+      const h = tui.showOverlay(pane, opts.overlayOptions());
+      opts.onHandle(h);
+    });
+  tui.start();
+  t.after(() => {
+    f.events.session_shutdown();
+    tui.stop();
+  });
+  await f.cmd("");
+  const draw = () => tui.renderNow(true);
+  const click = (x, y) => {
+    send("\x1b[<0;" + x + ";" + y + "M");
+    send("\x1b[<0;" + x + ";" + y + "m");
+    draw();
+  };
+  draw();
+  send("\x1b[200~第一行\n第二行🙂\x1b[201~");
+  draw();
+  assert.equal(pane.input.getExpandedText(), "第一行\n第二行🙂");
+  send("\t");
+  send("m");
+  draw();
+  assert.equal(main.getText(), "m");
+  send("\t");
+  draw();
+  assert.equal(tui.getFocusedComponent(), pane);
+  click(5, 2);
+  assert.equal(tui.getFocusedComponent(), main);
+  click(72, 10);
+  assert.equal(tui.getFocusedComponent(), pane);
+  terminal.columns = 84;
+  draw();
+  click(83, 1);
+  assert.equal(tui.getFocusedComponent(), main);
+  assert.equal(main.getText(), "m");
+  assert.equal(pane.input.getExpandedText(), "第一行\n第二行🙂");
 });

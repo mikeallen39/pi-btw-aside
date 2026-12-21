@@ -6,6 +6,8 @@ export const keys: Record<"toggle" | "focus" | "less" | "more", KeyId> = {
   more: "alt+=",
 };
 export const initialWidth = 40;
+// Set to false to leave Tab with Pi's main editor.
+export const tabSwitch = true;
 export const navigation: Record<
   "up" | "down" | "pageUp" | "pageDown" | "home" | "end" | "cancel",
   KeyId

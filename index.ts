@@ -1,6 +1,7 @@
+import { bindFocus } from "./ui/focus.ts";
 import { registerTransfers } from "./commands.ts";
-import { keys, initialWidth } from "./config.ts";
-import { matchesKey } from "@earendil-works/pi-tui";
+import { keys, initialWidth, tabSwitch } from "./config.ts";
+import { matchesKey, isKeyRelease, isKeyRepeat } from "@earendil-works/pi-tui";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { snapshot } from "./session.ts";
 import type {
@@ -15,7 +16,15 @@ export default function (pi: ExtensionAPI) {
     handle: OverlayHandle | undefined,
     finish: (() => void) | undefined;
   let width = initialWidth;
+  let detach = () => {};
+  function hide() {
+    handle?.setHidden(true);
+    detach();
+  }
+  let attach = () => {};
   function reset() {
+    detach();
+    attach = () => {};
     if (side) {
       side.draw = () => {};
       side.active?.abort();
@@ -24,11 +33,7 @@ export default function (pi: ExtensionAPI) {
     finish = handle = side = undefined;
   }
   pi.on("session_shutdown", reset);
-  registerTransfers(
-    pi,
-    () => side,
-    () => handle?.setHidden(true),
-  );
+  registerTransfers(pi, () => side, hide);
   function open(c: ExtensionContext, q = "") {
     if (!c.hasUI) return;
     if (!side && !c.model) return c.ui.notify("请选择模型", "warning");
@@ -36,15 +41,25 @@ export default function (pi: ExtensionAPI) {
     if (handle) {
       handle.setHidden(false);
       handle.focus();
+      attach();
     } else if (!finish) {
       void c.ui
         .custom<void>(
           (t, _theme, _keys, done) => {
             finish = () => done();
             s.draw = () => t.requestRender();
-            const pane = new Pane(s, t, () => handle?.setHidden(true));
+            const pane = new Pane(s, t, hide);
+            pane.isActive = () => !!handle?.isFocused();
+            pane.activate = () => handle?.focus();
+            const focus = bindFocus(pane, c.ui, () => handle);
+            attach = focus.show;
+            detach = focus.hide;
             const input = pane.handleInput.bind(pane);
             pane.handleInput = (d) => {
+              if (tabSwitch && matchesKey(d, "tab")) {
+                if (!isKeyRepeat(d) && !isKeyRelease(d)) handle?.unfocus();
+                return;
+              }
               const action = actions.find((a) => matchesKey(d, keys[a]));
               if (action) shortcut(action, c);
               else input(d);
@@ -57,12 +72,18 @@ export default function (pi: ExtensionAPI) {
               anchor: "top-right",
               width: (width + "%") as `${number}%`,
             }),
-            onHandle: (h) => (handle = h),
+            onHandle: (h) => {
+              if (side === s) {
+                handle = h;
+                attach();
+              }
+            },
           },
         )
         .catch(() => c.ui.notify("BTW 窗口错误", "error"))
         .finally(() => {
           if (side === s) {
+            detach();
             handle = finish = undefined;
             s.draw = () => {};
           }
@@ -86,7 +107,7 @@ export default function (pi: ExtensionAPI) {
       return;
     }
     if (!handle || handle.isHidden()) open(c);
-    else if (a === "toggle") handle.setHidden(true);
+    else if (a === "toggle") hide();
     else if (handle.isFocused()) handle.unfocus();
     else handle.focus();
   }
@@ -101,7 +122,7 @@ export default function (pi: ExtensionAPI) {
       handler: async (arg, c) => {
         if (!c.hasUI) return;
         if (cmd === "close") {
-          handle?.setHidden(true);
+          hide();
           return;
         }
         if (cmd === "new") {
@@ -131,7 +152,7 @@ export default function (pi: ExtensionAPI) {
           s.thinking = pi.getThinkingLevel();
         }
         if (cmd === "model" || cmd === "thinking") {
-          handle?.setHidden(true);
+          hide();
           const models = c.modelRegistry.getAvailable();
           const levels = getSupportedThinkingLevels(s.base.model);
           const labels = models.map((m) => m.provider + "/" + m.id);

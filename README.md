@@ -27,7 +27,15 @@ Restart Pi or run `/reload` in an existing session. Try this in the main editor:
 /btw How does this project handle retries? Point me to the relevant files.
 ```
 
-Use **Alt+O** to switch focus, **Alt+B** to hide or restore, and **Esc** to cancel a side request. Scroll up to pause auto-follow and press **End** to resume. Alt+B can conflict with Pi's word-left shortcut. Edit [config.ts](config.ts) to remap it.
+| Action | Keyboard or mouse |
+| --- | --- |
+| Switch focus | **Tab** or Alt+O. In fullscreen, click the main editor, its Main bar, or the BTW pane. |
+| Write several lines | Shift+Enter or Ctrl+J for a newline, Enter to send. Long lines wrap automatically. |
+| Hide and restore | Click **[×]** to hide without canceling. Use /btw to restore. Alt+B toggles visibility. |
+| Cancel | Esc in BTW cancels a running request or hides an idle pane. |
+| Read earlier output | PageUp/PageDown or the wheel. Return to the bottom to follow the stream. |
+
+**macOS** — Start Pi with `pi --tui-mode fullscreen` and use Tab and Ctrl+J without remapping Option. Mouse input requires a terminal that forwards mouse events. Regular mode remains keyboard-only. A visible main autocomplete menu keeps Tab. Hide BTW to use normal Tab completion, or disable `tabSwitch` in [config.ts](config.ts).
 
 The overlay covers the right 40% of the terminal by default. Each side conversation starts with a snapshot of the main context. Messages and retrieved files go to the selected Pi provider. Side history stays in memory until reset, reload or shutdown. Review [security boundaries](SECURITY.md) before use.
 
@@ -46,7 +54,7 @@ pi remove npm:pi-btw-aside
 
 ## 使用
 
-在主输入框键入 `/btw 解释当前算法的边界条件`。右侧输入框用 Enter 发送纯文本。命令都在主输入框执行，先按 Alt+O 切回。生成时可以编辑下一问，完成后再按 Enter。Esc 取消当前旁路请求，空闲时隐藏。失败或取消的轮次不提交到历史。
+在主输入框键入 `/btw 解释当前算法的边界条件`。右侧输入框用 Enter 发送纯文本。命令都在主输入框执行，先按 Tab 或 Alt+O 切回。Shift+Enter 或 Ctrl+J 换行，输入框自动换行、增高并滚动。You 和 BTW 的标签及分隔线区分提问与回答。生成时可以编辑下一问，完成后再按 Enter。Esc 取消当前旁路请求，空闲时隐藏。失败或取消的轮次不提交到历史。
 
 | 主输入框命令 | 行为 |
 |---|---|
@@ -66,19 +74,19 @@ pi remove npm:pi-btw-aside
 
 ## 键盘和窗口
 
-编辑 [config.ts](config.ts) 中的 keys、navigation 和 initialWidth 后重启或 /reload。Alt+O 切换焦点，Alt+B 隐藏或恢复，Alt+- 和 Alt+= 每次调整 5 个百分点，范围 20%–90%。默认右侧 40% 覆盖主视图，左侧可见约 60%，主行不重排。上下键逐行，PageUp/PageDown 翻页，Home/End 到首尾。往上滚暂停跟随，回到底部恢复。全屏模式支持 Pi 投递的滚轮事件，普通模式由终端管理。极窄时请扩宽窗口。
+编辑 [config.ts](config.ts) 中的 keys、navigation 和 initialWidth 后重启或 /reload。Alt+O 切换焦点，Alt+B 隐藏或恢复，Alt+- 和 Alt+= 每次调整 5 个百分点，范围 20%–90%。默认右侧 40% 覆盖主视图，左侧可见约 60%，主行不重排。草稿为空时上下键逐行，Home/End 到首尾。编辑草稿时这些键操作光标，PageUp/PageDown 仍可翻页。往上滚暂停跟随，回到底部恢复。全屏模式支持 Pi 投递的滚轮事件，普通模式由终端管理。极窄时请扩宽窗口。
 
-Pi 默认 Alt+B 向左移词，扩展快捷键可能覆盖它或被其他绑定截获，可换为 alt+shift+b。主编辑器与旁路分别处理快捷键，没有全局输入钩子。macOS Terminal 的 Option 需作为 Meta，iTerm2 可选 Esc+，Ghostty 检查 macos-option-as-alt 及窗口缩放绑定。tmux 检查 M-b 等绑定及 escape-time。上述终端均未实机验证。
+Pi 默认 Alt+B 向左移词，扩展快捷键可能覆盖它或被其他绑定截获，可换为 alt+shift+b。浮层可见时通过 onTerminalInput 识别主编辑器的 Tab，自动补全菜单打开时让给 Pi，隐藏后移除监听。设置 tabSwitch 为 false 可禁用 Tab 切换。全屏鼠标模式下，点击左侧 Main 栏或主输入区、右侧浮层可切换焦点，高亮边框表示当前输入区。点击右上角 [×] 仅隐藏，不中止生成。在 macOS 上 Tab 和 Ctrl+J 无需配置 Option。如需 Alt 快捷键，Terminal 的 Option 需作为 Meta，iTerm2 可选 Esc+，Ghostty 检查 macos-option-as-alt 及窗口缩放绑定。tmux 检查 M-b 等绑定及 escape-time。上述终端均未实机验证。
 
 ## 设计与接口核对
 
 基于 Pi 1.10.0，参考官方 docs 下 extensions、tui、sdk、session-format、models、keybindings、packages 和 examples/extensions 下 qna.ts、overlay-qa-tests.ts，以及同版本 npm 官方发行源码中的 agent-session、session-manager、model-registry、tools/read、models、tui、input 和 markdown。
 
 - SDK 的 createAgentSession 和 SessionManager.inMemory 可建立独立会话。本扩展用独立 Context 与显式工具循环，避免自动加载项目扩展和其他工具。
-- index.ts 使用 registerCommand、registerShortcut、session_shutdown、ui.custom、OverlayHandle、ui.select/notify。未发现公开的主视图分栏布局接口。Overlay 是官方标注实验性的公开 API，升级前重验。没有导入内部模块、修改原型或改动 Pi。
+- index.ts 使用 registerCommand、registerShortcut、session_shutdown、ui.custom、OverlayHandle、ui.setWidget、ui.onTerminalInput、ui.select/notify。未发现公开的主视图分栏布局接口。Overlay 是官方标注实验性的公开 API，升级前重验。通过 Pi 具体 TUI 的 getFocusedComponent 判断主编辑器身份，缺少该方法时可用 Alt+O 或 /btw 返回旁路。没有导入内部模块、修改原型或改动 Pi。
 - session.ts 使用 getSystemPrompt、getBranch、buildSessionContext、convertToLlm、getThinkingLevel、modelRegistry.streamSimple、getAvailable 和 getSupportedThinkingLevels。系统提示内已有的 AGENTS.md 随提示继承。消息深拷贝，未完成工具交换略过。不能还原临时 context 钩子、请求级改写、未提交的流式片段。保持稳定提示前缀与工具顺序，缓存命中取决于 Provider。
 - tools.ts 通过 createReadTool 的自定义 operations 读取文本。其余搜索使用 Node fs/promises 和 path，避免外部程序和未受检查的递归。
-- ui 使用 Pi Input、Markdown、getMarkdownTheme、matchesKey、truncateToWidth、handleMouse、requestRender。commands.ts 使用 copyToClipboard、ui.editor、ui.confirm、sendMessage。
+- ui 使用 Pi Editor、Markdown、getMarkdownTheme、matchesKey、truncateToWidth、handleMouse、requestRender。commands.ts 使用 copyToClipboard、ui.editor、ui.confirm、sendMessage。
 - 后续优先验证跨终端焦点和鼠标，改进超长记录的增量排版、上下文预算及摘要分块。当前完整历史留在内存，大段流式 Markdown 可能增加绘制开销。
 
 ## License
